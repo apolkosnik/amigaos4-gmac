@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Adam Polkosnik */
 /*
  * gmacprobe - find and describe the Mac Mini G4's built-in Ethernet (Apple
  * GMAC / Sun GEM) under AmigaOS 4.0. Diagnostic companion to gmac.device;

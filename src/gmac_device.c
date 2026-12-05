@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Adam Polkosnik */
 /*
  * gmac.device - SANA-II driver for the Apple GMAC (Sun GEM) Ethernet in the
  * Mac Mini G4, for the AmigaOS 4.0 Mac Mini port (kernel 52.x).

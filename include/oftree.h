@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Adam Polkosnik */
 #ifndef GMAC_OFTREE_H
 #define GMAC_OFTREE_H
 /*

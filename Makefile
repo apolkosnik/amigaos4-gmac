@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Adam Polkosnik
 # Build gmacprobe and gmac.device for AmigaOS 4 (PowerPC).
 #
 # Cross-compiling (adtools ppc-amigaos-gcc):

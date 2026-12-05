@@ -142,4 +142,7 @@ entry, it gives a boot option without the driver. This is optional; the
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+GPL-2.0-only, the same as the Linux `sungem` driver whose programming of
+the chip this driver follows. See [LICENSE](LICENSE).
+
+Copyright (C) 2026 Adam Polkosnik
