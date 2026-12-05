@@ -1,0 +1,5 @@
+# Build output (published as release assets instead)
+/gmac.device
+/gmacprobe
+/gmac_off.kmod
+.DS_Store
