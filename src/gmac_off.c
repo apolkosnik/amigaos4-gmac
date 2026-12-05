@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Adam Polkosnik */
 /*
  * gmac_off.kmod - "start without network" marker for the Mac Mini CD.

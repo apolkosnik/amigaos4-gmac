@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Adam Polkosnik */
 /*
  * gmacprobe - find and describe the Mac Mini G4's built-in Ethernet (Apple

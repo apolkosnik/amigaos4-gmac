@@ -142,7 +142,9 @@ entry, it gives a boot option without the driver. This is optional; the
 
 ## License
 
-GPL-2.0-only, the same as the Linux `sungem` driver whose programming of
-the chip this driver follows. See [LICENSE](LICENSE).
+GNU General Public License, version 2 or (at your option) any later
+version (GPL-2.0-or-later). The full text of version 2 is in
+[LICENSE](LICENSE). The chip programming follows the Linux `sungem`
+driver, which is GPL-2.0.
 
 Copyright (C) 2026 Adam Polkosnik
