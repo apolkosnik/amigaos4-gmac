@@ -51,8 +51,8 @@
 
 #define DEVNAME   "gmac.device"
 #define VERSION   0
-#define REVISION  8
-#define VSTRING   "gmac.device 0.8 (4.12.2026)"
+#define REVISION  9
+#define VSTRING   "gmac.device 0.9 (7.12.2026)"
 
 #define TX_RING        32      /* must match TXDMA_CFG_RINGSZ_32 */
 #define RX_RING        64      /* must match RXDMA_CFG_RINGSZ_64 */
@@ -299,7 +299,8 @@ static void mac_apply(struct GMACUnit *u)
     gem_wr(u->regs, MAC_ADDR2, (u->cur_addr[0] << 8) | u->cur_addr[1]);
 
     gem_wr(u->regs, MAC_TXCFG, u->full_duplex ? (MAC_TXCFG_ICS | MAC_TXCFG_ICOLL) : 0);
-    gem_wr(u->regs, MAC_XIFCFG, MAC_XIFCFG_OE | (u->full_duplex ? 0 : MAC_XIFCFG_DISE));
+    gem_wr(u->regs, MAC_XIFCFG, MAC_XIFCFG_OE | (u->full_duplex ? 0 : MAC_XIFCFG_DISE) |
+                                (u->speed == 1000 ? MAC_XIFCFG_GMII : 0));
     gem_wr(u->regs, MAC_MCCFG, 0);
     gem_wr(u->regs, MAC_RXCFG, u->rx_cfg);
 
@@ -577,6 +578,19 @@ static void link_check(struct GMACUnit *u)
         else if (common & ADVERTISE_100HALF) { u->speed = 100; u->full_duplex = FALSE; }
         else if (common & ADVERTISE_10FULL)  { u->speed = 10;  u->full_duplex = TRUE; }
         else                                 { u->speed = (common & ADVERTISE_10HALF) ? 10 : 100; u->full_duplex = FALSE; }
+        /* gigabit PHY (PowerBook5,x "gbit-phy"; BMSR extended status):
+           1000BASE-T control (reg 9) bits 9/8 = we advertise full/half,
+           1000BASE-T status (reg 10) bits 11/10 = partner full/half. A
+           1000 Mbit/s link needs the MAC in GMII mode. */
+        if (bmsr & 0x0100)
+        {
+            uint32 c9 = mii_read(u, 9), s10 = mii_read(u, 10);
+            if (c9 != 0xffff && s10 != 0xffff)
+            {
+                if ((c9 & 0x0200) && (s10 & 0x0800))      { u->speed = 1000; u->full_duplex = TRUE; }
+                else if ((c9 & 0x0100) && (s10 & 0x0400)) { u->speed = 1000; u->full_duplex = FALSE; }
+            }
+        }
         u->link_up = TRUE;
         LOG("link up, %ld Mbit/s %s duplex\n", (LONG)u->speed, u->full_duplex ? (STRPTR)"full" : (STRPTR)"half");
         mac_apply(u);

@@ -7,7 +7,10 @@ It works with the Roadshow TCP/IP stack that comes with AmigaOS 4.
 
 **Status:** version 0.8 works on a real Mac Mini G4: the link
 comes up at 100 Mbit/s full duplex and Roadshow gets an address by DHCP.
-It has been tested on one machine so far, so treat it as experimental.
+Version 0.9 adds gigabit links: on the 17" PowerBook G4 (PowerBook5,7,
+Marvell 88E1111 PHY) under a netbooted AmigaOS 4.1, on a gigabit
+switch port, Roadshow gets an address by DHCP. It has been tested on
+these two machines only, so treat it as experimental.
 
 ## Installing
 
@@ -71,7 +74,7 @@ newlib version of the machine it runs on. With an adtools
 
     make CC=ppc-amigaos-gcc
 
-Version 0.8 was built with gcc 11.3.0 and binutils 2.23.2 (adtools),
+Version 0.9 was built with gcc 11.3.0 and binutils 2.23.2 (adtools),
 against SDK 54.25, with no warnings. A ready-made toolchain is in the
 `walkero/amigagccondocker` Docker image. On AmigaOS 4.1 with the SDK
 installed, `make CC=gcc` should work.
