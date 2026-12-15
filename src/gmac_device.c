@@ -51,8 +51,8 @@
 
 #define DEVNAME   "gmac.device"
 #define VERSION   0
-#define REVISION  9
-#define VSTRING   "gmac.device 0.9 (7.12.2026)"
+#define REVISION  10
+#define VSTRING   "gmac.device 0.10 (14.12.2026)"
 
 #define TX_RING        32      /* must match TXDMA_CFG_RINGSZ_32 */
 #define RX_RING        64      /* must match RXDMA_CFG_RINGSZ_64 */
@@ -160,6 +160,19 @@ static struct GMACBase *gbase;
 static struct GMACUnit *gunit;
 static BPTR logfh;
 
+/* the log, emptied, with a shared lock so it can be read (Type, a copy)
+ * while the driver runs; MODE_NEWFILE would lock it exclusively */
+static BPTR open_log(CONST_STRPTR name)
+{
+    BPTR fh = IDOS->Open(name, MODE_READWRITE);
+    if (fh && !IDOS->ChangeFileSize(fh, 0, OFFSET_BEGINNING))
+    {
+        IDOS->Close(fh);
+        fh = IDOS->Open(name, MODE_NEWFILE);
+    }
+    return fh;
+}
+
 /* ---------------------------------------------------------------------- */
 /* Small helpers (no C library)                                           */
 
@@ -238,6 +251,35 @@ static uint32 virt_to_phys(APTR p)
 static BOOL addr_is_zero(const uint8 *a)
 {
     return !(a[0] | a[1] | a[2] | a[3] | a[4] | a[5]);
+}
+
+/* The Ethernet address in the boot ROM: on the Mac mini G4 and the
+ * PowerBook5,7 a record at 0xFFF03F80 holds the tag byte 0xEA followed by
+ * the six address bytes. Open Firmware takes local-mac-address from there;
+ * the chip's own address registers hold it only after Open Firmware has
+ * used the network (netboot), and noise after a disk boot. */
+#define ROM_MAC_TAG_ADDR 0xfff03f80u
+#define ROM_MAC_TAG      0xea
+
+static BOOL rom_mac(uint8 *mac)
+{
+    const volatile uint8 *p = (const volatile uint8 *)ROM_MAC_TAG_ADDR;
+    uint8 a[6];
+    int i, ones = 1;
+
+    if (IMMU->GetMemoryAttrs((APTR)p, 0) & MEMATTRF_NOT_MAPPED)
+        return FALSE;
+    if (p[0] != ROM_MAC_TAG)
+        return FALSE;
+    for (i = 0; i < 6; i++)
+    {
+        a[i] = p[1 + i];
+        if (a[i] != 0xff) ones = 0;
+    }
+    if (addr_is_zero(a) || ones || (a[0] & 1))
+        return FALSE;
+    memcpy(mac, a, 6);
+    return TRUE;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -612,8 +654,8 @@ static BOOL hw_start(struct GMACUnit *u)
     if (get_env("GMAC_DEBUG", buf, sizeof(buf)) && buf[0] == '1')
     {
         /* GMAC_LOG puts the log on a real disk, so it survives a freeze */
-        if (!get_env("GMAC_LOG", buf, sizeof(buf)) || !(logfh = IDOS->Open(buf, MODE_NEWFILE)))
-            logfh = IDOS->Open("RAM:gmac.log", MODE_NEWFILE);
+        if (!get_env("GMAC_LOG", buf, sizeof(buf)) || !(logfh = open_log(buf)))
+            logfh = open_log("RAM:gmac.log");
     }
     LOG("%s starting\n", VSTRING);
 
@@ -692,8 +734,13 @@ static BOOL hw_start(struct GMACUnit *u)
         u->regs = (volatile uint8 *)(u->pcidev->ReadConfigLong(PCI_BASE_ADDRESS_0) & PCI_BASE_ADDRESS_MEM_MASK);
     LOG("regs %08lx, clock was %s\n", (ULONG)u->regs, u->clock_was_on ? (STRPTR)"on" : (STRPTR)"off");
 
+    if (!(IMMU = (struct MMUIFace *)IExec->GetInterface((struct Library *)IExec->Data.LibBase, "mmu", 1, NULL)))
+    { LOG("no MMU interface\n"); return FALSE; }
+    if (addr_is_zero(u->dev_addr) && rom_mac(u->dev_addr))
+        LOG("MAC address from the boot ROM\n");
     if (addr_is_zero(u->dev_addr))
     {
+        /* right only if Open Firmware used the network (netboot) */
         u->dev_addr[0] = gem_rd(u->regs, MAC_ADDR2) >> 8; u->dev_addr[1] = gem_rd(u->regs, MAC_ADDR2);
         u->dev_addr[2] = gem_rd(u->regs, MAC_ADDR1) >> 8; u->dev_addr[3] = gem_rd(u->regs, MAC_ADDR1);
         u->dev_addr[4] = gem_rd(u->regs, MAC_ADDR0) >> 8; u->dev_addr[5] = gem_rd(u->regs, MAC_ADDR0);
@@ -711,8 +758,6 @@ static BOOL hw_start(struct GMACUnit *u)
     LOG("MAC %02lx:%02lx:%02lx:%02lx:%02lx:%02lx\n", (ULONG)u->dev_addr[0], (ULONG)u->dev_addr[1],
         (ULONG)u->dev_addr[2], (ULONG)u->dev_addr[3], (ULONG)u->dev_addr[4], (ULONG)u->dev_addr[5]);
 
-    if (!(IMMU = (struct MMUIFace *)IExec->GetInterface((struct Library *)IExec->Data.LibBase, "mmu", 1, NULL)))
-    { LOG("no MMU interface\n"); return FALSE; }
     if (!alloc_dma(u)) { LOG("DMA memory allocation failed\n"); return FALSE; }
 
     if (!chip_reset(u)) { LOG("chip reset timed out\n"); return FALSE; }

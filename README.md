@@ -9,8 +9,11 @@ It works with the Roadshow TCP/IP stack that comes with AmigaOS 4.
 comes up at 100 Mbit/s full duplex and Roadshow gets an address by DHCP.
 Version 0.9 adds gigabit links: on the 17" PowerBook G4 (PowerBook5,7,
 Marvell 88E1111 PHY) under a netbooted AmigaOS 4.1, on a gigabit
-switch port, Roadshow gets an address by DHCP. It has been tested on
-these two machines only, so treat it as experimental.
+switch port, Roadshow gets an address by DHCP. Version 0.10 reads the
+Ethernet address from the boot ROM, so a machine booted from disk keeps
+its own address (and its DHCP lease); the log file can be read while the
+driver runs. It has been tested on these two machines only, so treat it
+as experimental.
 
 ## Installing
 
@@ -45,7 +48,7 @@ across reboots on a hard disk).
 | Variable | Effect |
 |---|---|
 | `GMAC_DEBUG=1` | Write a log. |
-| `GMAC_LOG=<file>` | Where the log goes (default `RAM:gmac.log`). A console window, such as `CON:0/30/700/300/gmaclog`, shows each line as it happens and survives a freeze long enough to photograph. |
+| `GMAC_LOG=<file>` | Where the log goes (default `RAM:gmac.log`). The file is opened shared, so `Type` can read it while the driver runs. A console window, such as `CON:0/30/700/300/gmaclog`, shows each line as it happens and survives a freeze long enough to photograph. |
 | `GMAC_IRQ=<n>` | Use this AmigaOS interrupt number. The default comes from `MapInterrupt()`; it is 57 (OpenPIC 41 + 16) on the Mac Mini. |
 | `GMAC_POLL=<ms>` | Check the chip every *n* ms, for example `20`, instead of waiting for interrupts. |
 | `GMAC_MAC=00:11:22:33:44:55` | Use this Ethernet address instead of the one from Open Firmware. |
@@ -124,6 +127,16 @@ one), the driver and `gmacprobe` treat the chip as a plain PCI card: no
 UniNorth clock, registers from `GetResourceRange(0)`, interrupt from
 `MapInterrupt()`. If the chip has no Ethernet address, a locally
 administered one (`02:47:4d:41:43:01`) is used unless `GMAC_MAC` is set.
+
+The Ethernet address comes from, in this order: `GMAC_MAC`; Open Firmware's
+`local-mac-address` (with `oftree.resource`); the boot ROM; the chip's
+address registers; the local one above. In the boot ROM of the Mac Mini G4
+and the PowerBook5,7 the byte at `0xFFF03F80` is `0xEA`, followed by the
+six address bytes; the driver uses them only if that tag is there and the
+address is a plain unicast one. The chip's registers hold the address only
+if Open Firmware used the network (a netboot); after a boot from disk they
+hold noise, which before 0.10 gave the machine a new address, and so a new
+DHCP lease, on each boot.
 This mode is meant for QEMU's emulated GMAC (`-device sungem`) under
 AmigaOS 4.1 on an emulated Pegasos 2, but has not been tried yet.
 
