@@ -11,7 +11,8 @@
  * 4.0 Mac Mini's own macminiide.device.kmod does. The interrupt comes from
  * the PCI interface's MapInterrupt() (57 on the Mac Mini). Roadshow's
  * SANA-II buffer copy functions are 68k code and are run through
- * EmulateTags() (see buf_copy()).
+ * EmulateTags(), unless the stack installs a native hook with
+ * S2_SANA2HOOK (see buf_copy()).
  *
  * Only exec/DOS/expansion functions that 4.0 drivers are known to call are
  * used, and no C library, so the binary does not depend on 4.1 components.
@@ -51,8 +52,8 @@
 
 #define DEVNAME   "gmac.device"
 #define VERSION   0
-#define REVISION  10
-#define VSTRING   "gmac.device 0.10 (14.12.2026)"
+#define REVISION  11
+#define VSTRING   "gmac.device 0.11 (29.12.2026)"
 
 #define TX_RING        32      /* must match TXDMA_CFG_RINGSZ_32 */
 #define RX_RING        64      /* must match RXDMA_CFG_RINGSZ_64 */
@@ -79,6 +80,8 @@ struct Opener
     struct MinList event_list;
     APTR rx_copy;   /* S2_CopyToBuff: 68k or native, see buf_copy() */
     APTR tx_copy;   /* S2_CopyFromBuff */
+    struct Hook *hook;            /* S2_SANA2HOOK: native code, or NULL */
+    BOOL hook_rx, hook_tx;        /* the methods it knows */
     BOOL prom;
 };
 
@@ -906,9 +909,52 @@ static void go_offline(struct GMACUnit *u)
    machine, so check and emulate when needed. */
 typedef BOOL (*native_copy_fn)(APTR to, APTR from, ULONG n);
 
-static BOOL buf_copy(APTR fn, APTR to, APTR from, ULONG n)
+/* The AmigaOS 4 way: one hook for all buffer functions, told by the message
+   which one is meant. Roadshow's is PowerPC code, so that the emulator is
+   out of it. (Its 68k functions are only stubs that jump to native code, but
+   each call costs 1.5 us on a 833 MHz G4.) */
+typedef ULONG (*native_hook_fn)(struct Hook *hook, APTR object, APTR message);
+
+static void set_hook(struct Opener *o, struct IOSana2Req *r)
+{
+    struct Sana2Hook *h = r->ios2_Data;
+    const Tag *m;
+
+    o->hook = NULL;
+    o->hook_rx = o->hook_tx = FALSE;
+    if (!h) { reply(r, 0, 0); return; }                 /* back to the functions */
+    if (r->ios2_DataLength < sizeof(*h) || !h->s2h_Methods || !h->s2h_Hook.h_Entry)
+    { reply(r, S2ERR_BAD_ARGUMENT, S2WERR_GENERIC_ERROR); return; }
+    if (!IExec->IsNative((APTR)h->s2h_Hook.h_Entry))    /* no gain: keep the functions */
+    { reply(r, S2ERR_NOT_SUPPORTED, S2WERR_GENERIC_ERROR); return; }
+    for (m = h->s2h_Methods; *m != TAG_DONE; m++)
+    {
+        if (*m == S2_CopyToBuff) o->hook_rx = TRUE;
+        else if (*m == S2_CopyFromBuff) o->hook_tx = TRUE;
+    }
+    o->hook = &h->s2h_Hook;
+    LOG("native buffer copy hook %08lx (receive %ld, send %ld)\n",
+        (ULONG)h->s2h_Hook.h_Entry, (LONG)o->hook_rx, (LONG)o->hook_tx);
+    reply(r, 0, 0);
+}
+
+static BOOL buf_copy(struct Opener *o, BOOL rx, APTR to, APTR from, ULONG n)
 {
     static APTR logged[2];
+    APTR fn = rx ? o->rx_copy : o->tx_copy;
+
+    if (o->hook && (rx ? o->hook_rx : o->hook_tx))
+    {
+        struct SANA2CopyHookMsg m;
+        m.schm_Method = rx ? S2_CopyToBuff : S2_CopyFromBuff;
+        m.schm_MsgSize = sizeof(m);
+        m.schm_To = to;
+        m.schm_From = from;
+        m.schm_Size = n;
+        /* the hook's object is the request's ios2_Data, the packet: the
+           hook takes that end of the copy from here, not from the message */
+        return ((native_hook_fn)o->hook->h_Entry)(o->hook, rx ? to : from, &m) != 0;
+    }
     if (fn != logged[0] && fn != logged[1])
     {
         logged[logged[0] ? 1 : 0] = fn;
@@ -942,7 +988,7 @@ static void fill_read(struct Opener *o, struct IOSana2Req *r, uint8 *frame, uint
     if (bcast) r->ios2_Req.io_Flags |= SANA2IOF_BCAST;
     else if (frame[0] & 1) r->ios2_Req.io_Flags |= SANA2IOF_MCAST;
 
-    if (buf_copy(o->rx_copy, r->ios2_Data, data, dlen)) reply(r, 0, 0);
+    if (buf_copy(o, TRUE, r->ios2_Data, data, dlen)) reply(r, 0, 0);
     else reply(r, S2ERR_NO_RESOURCES, S2WERR_BUFF_ERROR);
 }
 
@@ -1017,7 +1063,11 @@ static uint32 rx_process(struct GMACUnit *u)
     if (n)
     {
         hw_sync();
-        gem_wr(u->regs, RXDMA_KICK, u->rx_new & ~3UL);
+        /* Four descriptors stay out of the chip's reach. With all of them
+           full its done index would equal rx_new, which means "nothing yet"
+           above: both sides then waited for each other for ever (seen with
+           20000 packets a second). */
+        gem_wr(u->regs, RXDMA_KICK, ((u->rx_new & ~3UL) + RX_RING - 4) % RX_RING);
     }
     return n;
 }
@@ -1041,7 +1091,7 @@ static BOOL tx_send(struct GMACUnit *u, struct IOSana2Req *r)
     {
         len = r->ios2_DataLength;
         if (len < ETH_HLEN || len > ETH_MAXFRAME) { reply(r, S2ERR_MTU_EXCEEDED, S2WERR_GENERIC_ERROR); return TRUE; }
-        if (!buf_copy(o->tx_copy, buf, r->ios2_Data, len)) { reply(r, S2ERR_NO_RESOURCES, S2WERR_BUFF_ERROR); return TRUE; }
+        if (!buf_copy(o, FALSE, buf, r->ios2_Data, len)) { reply(r, S2ERR_NO_RESOURCES, S2WERR_BUFF_ERROR); return TRUE; }
     }
     else
     {
@@ -1051,7 +1101,7 @@ static BOOL tx_send(struct GMACUnit *u, struct IOSana2Req *r)
         buf[12] = (uint8)(r->ios2_PacketType >> 8);
         buf[13] = (uint8)r->ios2_PacketType;
         len = ETH_HLEN + r->ios2_DataLength;
-        if (!buf_copy(o->tx_copy, buf + ETH_HLEN, r->ios2_Data, r->ios2_DataLength))
+        if (!buf_copy(o, FALSE, buf + ETH_HLEN, r->ios2_Data, r->ios2_DataLength))
         { reply(r, S2ERR_NO_RESOURCES, S2WERR_BUFF_ERROR); return TRUE; }
     }
     if (len < ETH_MINFRAME) { memset(buf + len, 0, ETH_MINFRAME - len); len = ETH_MINFRAME; }
@@ -1096,7 +1146,7 @@ static const UWORD supported_cmds[] = {
     S2_MULTICAST, S2_BROADCAST, S2_TRACKTYPE, S2_UNTRACKTYPE, S2_GETTYPESTATS,
     S2_GETSPECIALSTATS, S2_GETGLOBALSTATS, S2_ONEVENT, S2_READORPHAN,
     S2_ONLINE, S2_OFFLINE, S2_ADDMULTICASTADDRESSES, S2_DELMULTICASTADDRESSES,
-    NSCMD_DEVICEQUERY, 0
+    S2_SANA2HOOK, NSCMD_DEVICEQUERY, 0
 };
 
 static void do_write(struct GMACUnit *u, struct IOSana2Req *r)
@@ -1231,6 +1281,10 @@ static void dispatch(struct GMACUnit *u, struct IOSana2Req *r)
 
     case S2_GETTYPESTATS:
         reply(r, S2ERR_BAD_STATE, S2WERR_NOT_TRACKED);
+        break;
+
+    case S2_SANA2HOOK:
+        set_hook(o, r);
         break;
 
     case CMD_FLUSH:

@@ -1,8 +1,9 @@
-# gmac.device: built-in Ethernet for AmigaOS 4.0 on the Mac Mini G4
+# gmac.device: built-in Ethernet for AmigaOS 4 on the Mac Mini G4
 
 This is a SANA-II network driver for the Apple GMAC (Sun GEM) Ethernet chip
-in the Mac Mini G4 (PCI ID `106b:0032`). It is for the AmigaOS 4.0 Mac Mini
-port (kernel 52.x), which has no driver of its own for the built-in port.
+in the Mac Mini G4 (PCI ID `106b:0032`). It was written for the AmigaOS 4.0
+Mac Mini port (kernel 52.x), which has no driver of its own for the built-in
+port, and runs under AmigaOS 4.1 as well.
 It works with the Roadshow TCP/IP stack that comes with AmigaOS 4.
 
 **Status:** version 0.8 works on a real Mac Mini G4: the link
@@ -12,7 +13,10 @@ Marvell 88E1111 PHY) under a netbooted AmigaOS 4.1, on a gigabit
 switch port, Roadshow gets an address by DHCP. Version 0.10 reads the
 Ethernet address from the boot ROM, so a machine booted from disk keeps
 its own address (and its DHCP lease); the log file can be read while the
-driver runs. It has been tested on these two machines only, so treat it
+driver runs. Version 0.11 copies packets with Roadshow's native hook, which
+takes less processor time, and no longer stops under very heavy traffic; it
+has run on the PowerBook only so far. The driver has been tested on these two
+machines only, so treat it
 as experimental.
 
 ## Installing
@@ -114,7 +118,16 @@ installed, `make CC=gcc` should work.
   `S2_CopyFromBuff` functions are 68k code. The driver checks each with
   `IsNative()` and runs 68k ones through `EmulateTags()` (A0 = to,
   A1 = from, D0 = length). Calling them directly as PowerPC code freezes
-  the machine on the first packet.
+  the machine on the first packet. Since 0.11 the driver takes the native
+  hook that Roadshow offers with `S2_SANA2HOOK` instead (its object is the
+  request's `ios2_Data`); the functions stay for stacks without one. On a
+  833 MHz PowerBook G4, 5000 full packets a second cost 40 % of the
+  processor to receive (45 % before) and 20 % to send (23 %).
+- **Receive ring.** The chip never gets the last four of the 64 receive
+  descriptors. Up to 0.10 it could fill all of them; full then looked like
+  empty, and the network stayed dead until the interface was restarted
+  (seen at 20000 packets a second). 0.11 took 40000 a second without
+  stopping.
 - **4.0 compatibility.** Every exec, MMU, DOS and PCI call was checked
   against the vector offsets in the 4.0 kernel and modules, and the layouts
   of ExecBase, Interrupt, IORequest, Library and PCIResourceRange against
@@ -153,7 +166,7 @@ entry, it gives a boot option without the driver. This is optional; the
   relies on Open Firmware leaving it working, and logs it if no PHY answers.
 - Multicast is all-or-nothing: any multicast subscription accepts all
   multicast frames.
-- No checksum offload, no per-type statistics, no `S2_SANA2HOOK`.
+- No checksum offload, no per-type statistics.
 - No power management or sleep.
 
 ## License
