@@ -15,9 +15,8 @@ Ethernet address from the boot ROM, so a machine booted from disk keeps
 its own address (and its DHCP lease); the log file can be read while the
 driver runs. Version 0.11 copies packets with Roadshow's native hook, which
 takes less processor time, and no longer stops under very heavy traffic; it
-has run on the PowerBook only so far. The driver has been tested on these two
-machines only, so treat it
-as experimental.
+runs on both machines. The driver has been tested on these two only, so treat
+it as experimental.
 
 ## Installing
 
